@@ -1,6 +1,6 @@
 """
 WONKIE AI — MVP backend.
-FastAPI + OpenAI Responses API + Supabase (auth, DB, pgvector) + embedded console.
+FastAPI + Groq (OpenAI-compatible) + Supabase (auth, DB, pgvector) + embedded console.
 """
 import asyncio
 import json
@@ -22,7 +22,7 @@ logger = logging.getLogger("wonkie")
 
 
 class Settings(BaseSettings):
-    OPENAI_API_KEY: str = ""
+    OPENAI_API_KEY: str = ""          # paste your GROQ key here
     SUPABASE_URL: str = ""
     SUPABASE_ANON_KEY: str = ""
     SUPABASE_SERVICE_ROLE_KEY: str = ""
@@ -36,7 +36,12 @@ class Settings(BaseSettings):
 
 settings = Settings()
 
-openai_client = OpenAI(api_key=settings.OPENAI_API_KEY)
+# Groq uses the OpenAI SDK with a different base_url.
+openai_client = OpenAI(
+    api_key=settings.OPENAI_API_KEY,
+    base_url="https://api.groq.com/openai/v1",
+)
+
 supabase_anon: Client = create_client(settings.SUPABASE_URL, settings.SUPABASE_ANON_KEY)
 supabase_service: Client = create_client(settings.SUPABASE_URL, settings.SUPABASE_SERVICE_ROLE_KEY)
 
@@ -79,11 +84,11 @@ async def get_current_user(authorization: str = Header(default="")):
 # Agents
 # ---------------------------------------------------------------------
 AGENT_MODELS = {
-    "main": "gpt-6.2-sol",
-    "research": "gpt-6.2-sol",
-    "coding": "gpt-6.2-astra",
-    "personal": "gpt-6.2-sol",
-    "business": "gpt-6.2-astra",
+    "main": "openai/gpt-oss-120b",
+    "research": "openai/gpt-oss-120b",
+    "coding": "openai/gpt-oss-120b",
+    "personal": "openai/gpt-oss-120b",
+    "business": "openai/gpt-oss-120b",
 }
 
 AGENT_INSTRUCTIONS = {
@@ -95,12 +100,13 @@ AGENT_INSTRUCTIONS = {
         "responding. Never fabricate results. If an action is consequential, ask for approval."
     ),
     "research": (
-        "You are WONKIE RESEARCH AGENT. Use web_search to find current, verifiable information. "
-        "Compare sources, cite URLs, and flag conflicting or unreliable claims. Never invent sources."
+        "You are WONKIE RESEARCH AGENT. You do NOT have live web access in this free configuration. "
+        "Use your training knowledge to summarize, compare, and reason about the topic. "
+        "Always state clearly when information may be outdated and recommend the user verify current facts."
     ),
     "coding": (
-        "You are WONKIE CODING AGENT. Write and review code using code_interpreter for isolated execution. "
-        "Explain trade-offs and include tests where appropriate. Never run untrusted code on the host."
+        "You are WONKIE CODING AGENT. Write and review code in Python, JavaScript, TypeScript, HTML, and CSS. "
+        "Explain trade-offs and include tests where appropriate. You cannot execute code in this free configuration."
     ),
     "personal": (
         "You are WONKIE PERSONAL ASSISTANT. Help with tasks, reminders, schedules, drafts, and summaries. "
@@ -114,11 +120,12 @@ AGENT_INSTRUCTIONS = {
 
 
 # ---------------------------------------------------------------------
-# Memory
+# Memory (embeddings are not available on Groq — failures are logged, not fatal)
 # ---------------------------------------------------------------------
 def _embed(text: str) -> List[float]:
-    resp = openai_client.embeddings.create(model="text-embedding-3-small", input=text)
-    return resp.data[0].embedding
+    # Groq does not offer an embeddings endpoint.
+    # This will raise; callers catch and continue.
+    raise RuntimeError("embeddings not available on Groq")
 
 
 async def store_memory(user_id: str, content: str, source_type: str = "conversation", source_id: str = ""):
@@ -133,7 +140,7 @@ async def store_memory(user_id: str, content: str, source_type: str = "conversat
                 user_id, source_type, source_id, content, emb,
             )
     except Exception as exc:
-        logger.warning("store_memory failed: %s", exc)
+        logger.warning("store_memory skipped: %s", exc)
 
 
 async def retrieve_memory(user_id: str, query: str, limit: int = 5) -> List[str]:
@@ -148,7 +155,7 @@ async def retrieve_memory(user_id: str, query: str, limit: int = 5) -> List[str]
             )
         return [r["content"] for r in rows]
     except Exception as exc:
-        logger.warning("retrieve_memory failed: %s", exc)
+        logger.warning("retrieve_memory skipped: %s", exc)
         return []
 
 
@@ -157,18 +164,12 @@ async def retrieve_memory(user_id: str, query: str, limit: int = 5) -> List[str]
 # ---------------------------------------------------------------------
 async def run_specialist(agent_name: str, task: str, user_id: str) -> str:
     instructions = AGENT_INSTRUCTIONS[agent_name]
-    tools: List[Dict[str, Any]] = []
-    if agent_name == "research":
-        tools.append({"type": "web_search"})
-    if agent_name == "coding":
-        tools.append({"type": "code_interpreter"})
-
+    # No built-in tools in the free Groq configuration.
     try:
         response = openai_client.responses.create(
             model=AGENT_MODELS[agent_name],
             instructions=instructions,
             input=[{"role": "user", "content": task}],
-            tools=tools or None,
         )
         output = response.output_text
         await store_memory(user_id, f"{agent_name} result: {output}", source_type="agent_run")
@@ -321,7 +322,7 @@ INDEX_HTML = """
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
 <title>WONKIE AI</title>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.34.1"></script>
 <style>
   :root{color-scheme:dark}
   body{margin:0;font-family:system-ui,Segoe UI,Roboto,sans-serif;background:#0b0f17;color:#e6edf3}
