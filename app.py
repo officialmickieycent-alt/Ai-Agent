@@ -322,7 +322,13 @@ INDEX_HTML = """
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
 <title>WONKIE AI</title>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.34.1"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.47.0/dist/umd/supabase.js"></script>
+<script>
+  // Fallback CDN if jsDelivr fails for any reason.
+  if (typeof supabase === "undefined") {
+    document.write('<script src="https://unpkg.com/@supabase/supabase-js@2.47.0/dist/umd/supabase.js"><\/script>');
+  }
+</script>
 <style>
   :root{color-scheme:dark}
   body{margin:0;font-family:system-ui,Segoe UI,Roboto,sans-serif;background:#0b0f17;color:#e6edf3}
@@ -354,6 +360,12 @@ INDEX_HTML = """
   <div class="muted">Research, coding, personal, and business tasks are delegated by the Main Agent.</div>
 </div>
 <script>
+if (typeof supabase === "undefined") {
+  document.getElementById('log').textContent =
+    "Supabase library failed to load. Check the browser console (F12) and your network connection.";
+  throw new Error("supabase-js not loaded");
+}
+
 const SUPABASE_URL = "{{SUPABASE_URL}}";
 const SUPABASE_ANON_KEY = "{{SUPABASE_ANON_KEY}}";
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
@@ -362,19 +374,29 @@ let token = null;
 function log(text){ document.getElementById('log').textContent = text; }
 
 async function signIn(){
-  const email = document.getElementById('email').value;
-  const password = document.getElementById('password').value;
-  const { data, error } = await sb.auth.signInWithPassword({ email, password });
-  if(error){ log("Sign-in error: " + error.message); return; }
-  token = data.session.access_token;
-  log("Signed in as " + email + ". Ready.");
+  try {
+    const email = document.getElementById('email').value;
+    const password = document.getElementById('password').value;
+    log("Signing in...");
+    const { data, error } = await sb.auth.signInWithPassword({ email, password });
+    if(error){ log("Sign-in error: " + error.message); return; }
+    token = data.session.access_token;
+    log("Signed in as " + email + ". Ready.");
+  } catch(e) {
+    log("Sign-in failed: " + (e && e.message ? e.message : e));
+  }
 }
 
 async function signUp(){
-  const email = document.getElementById('email').value;
-  const password = document.getElementById('password').value;
-  const { error } = await sb.auth.signUp({ email, password });
-  log(error ? "Sign-up error: " + error.message : "Sign-up sent. Check email if confirmation is enabled.");
+  try {
+    const email = document.getElementById('email').value;
+    const password = document.getElementById('password').value;
+    log("Creating account...");
+    const { error } = await sb.auth.signUp({ email, password });
+    log(error ? "Sign-up error: " + error.message : "Sign-up sent. Check email if confirmation is enabled.");
+  } catch(e) {
+    log("Sign-up failed: " + (e && e.message ? e.message : e));
+  }
 }
 
 async function send(){
@@ -391,7 +413,7 @@ async function send(){
     });
     const data = await res.json();
     log(data.reply || JSON.stringify(data));
-  }catch(e){ log("Request failed: " + e); }
+  }catch(e){ log("Request failed: " + (e && e.message ? e.message : e)); }
 }
 </script>
 </body>
