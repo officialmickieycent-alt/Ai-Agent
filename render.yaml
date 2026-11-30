@@ -2,11 +2,10 @@ services:
   - type: web
     name: wonkie-api
     runtime: python
-    plan: starter
+    plan: free                     # ← changed from "starter"
     buildCommand: pip install -r requirements.txt
     startCommand: uvicorn app:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /healthz
-    autoDeployTrigger: commit
     envVars:
       - key: OPENAI_API_KEY
         sync: false
